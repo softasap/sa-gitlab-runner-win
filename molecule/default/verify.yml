@@ -1,0 +1,89 @@
+---
+# Verifier for a real Windows target (see INSTALL.rst — this lab has none, so
+# this file is exercised only when Windows infra exists, TODO 1b). Asserts are
+# gated the same way the role is gated: with the default SPECIFY token no
+# automated registration happens, so the minimum expected state is the
+# C:\GitLab-Runner install dir + gitlab-runner.exe + helper scripts. The
+# service checks activate only when a real token is provided AND a live GitLab
+# coordinator accepted the registration (see README "Windows validation
+# limits" — registration cannot be proven without one, same documented limit
+# as the Linux sibling sa-gitlab-runner).
+- name: Verify GitLab Runner (Windows)
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: Verify | Assert the target is Windows
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Windows'
+        fail_msg: "not a Windows host: {{ ansible_facts['os_family'] | default('unknown') }}"
+        success_msg: "Windows host confirmed ({{ ansible_facts['os_name'] | default('') }} {{ ansible_facts['os_version'] | default('') }})"
+
+    - name: Verify | Stat install dir
+      ansible.windows.win_stat:
+        path: C:\GitLab-Runner
+      register: runner_dir
+
+    - name: Verify | Install dir exists
+      ansible.builtin.assert:
+        that:
+          - runner_dir.stat.exists
+        fail_msg: "C:\\GitLab-Runner is missing"
+        success_msg: "install dir present"
+
+    - name: Verify | Stat runner binary
+      ansible.windows.win_stat:
+        path: C:\GitLab-Runner\gitlab-runner.exe
+      register: runner_binary
+
+    - name: Verify | Runner binary present
+      ansible.builtin.assert:
+        that:
+          - runner_binary.stat.exists
+        fail_msg: "C:\\GitLab-Runner\\gitlab-runner.exe is missing"
+        success_msg: "runner binary present"
+
+    - name: Verify | Runner binary reports a version
+      ansible.windows.win_command: C:\GitLab-Runner\gitlab-runner.exe --version
+      register: runner_version
+      changed_when: false
+
+    - name: Verify | Show runner version
+      ansible.builtin.debug:
+        msg: "{{ runner_version.stdout | trim }}"
+
+    - name: Verify | Helper scripts present
+      ansible.windows.win_stat:
+        path: "C:\\GitLab-Runner\\{{ item }}"
+      register: helper_scripts
+      loop:
+        - getrunner.ps1
+        - register-custom-cert.ps1
+        - register-runner.ps1
+
+    - name: Verify | Assert every helper script landed
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: "{{ item.item }} missing from C:\\GitLab-Runner"
+        success_msg: "{{ item.item }} present"
+      loop: "{{ helper_scripts.results }}"
+
+    - name: Verify | Inspect runner service
+      ansible.windows.win_service:
+        name: gitlab-runner
+      register: runner_service
+      # registration (and hence the service install) needs a real token + a
+      # live GitLab coordinator; with the default SPECIFY token the role only
+      # installs the binary
+      when: option_gitlab_register_runner | default(true)
+
+    - name: Verify | Service exists and is running
+      ansible.builtin.assert:
+        that:
+          - runner_service.exists
+          - runner_service.state == 'running'
+        fail_msg: "gitlab-runner service missing or not running: {{ runner_service.state | default('n/a') }}"
+        success_msg: "gitlab-runner service running"
+      when: option_gitlab_register_runner | default(true)

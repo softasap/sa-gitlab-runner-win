@@ -1,57 +1,77 @@
 ---
+# GitLab Runner for Windows: install the upstream windows-amd64 binary,
+# optionally register against the coordinator and install + start the service,
+# and drop the helper PowerShell scripts (templates/).
+#
+# Registration needs a live GitLab coordinator + a real token and cannot be
+# exercised in this Linux-only lab — see README "Windows validation limits"
+# (same documented limit as the Linux sibling sa-gitlab-runner).
+#
+# Port notes (sa-A-sample boilerplate upgrade, 2026-12-30):
+# - every win_* module is used via the ansible.windows collection FQCN
+# - modern 'glrt-' authentication tokens route to --token, legacy
+#   registration tokens keep --registration-token (same routing as the Linux
+#   sibling; runner 19.x accepts both flag forms)
+# - the legacy "--env '%s'" | format(gitlab_environment) rendered the whole
+#   LIST as one string ("--env ['A', 'B']") — now one --env per entry
+# - the register task carries no_log: true (the token travels on the
+#   command line)
 
-  - name: Gitlab Runner | Check if a service is installed
-    win_service:
-      name: gitlab-runner
-    register: gitlab_service
+- name: Gitlab Runner | Check if a service is installed
+  ansible.windows.win_service:
+    name: gitlab-runner
+  register: gitlab_service
 
-  - debug: var="gitlab_service"
+- name: Gitlab Runner | Report current service state
+  ansible.builtin.debug:
+    var: gitlab_service
 
-  - name: Gitlab Runner | Stop if exists
-    win_service:
-      name: gitlab-runner
-      state: stopped
-    when: gitlab_service.exists
+- name: Gitlab Runner | Stop service if it exists
+  ansible.windows.win_service:
+    name: gitlab-runner
+    state: stopped
+  when: gitlab_service.exists
 
-  - name: Create dir (per installation docs)
-    win_file:
-      path: C:\GitLab-Runner
-      state: directory
+- name: Gitlab Runner | Create dir (per installation docs)
+  ansible.windows.win_file:
+    path: C:\GitLab-Runner
+    state: directory
 
-  - name: Fetch GitLab Runner Binary
-    win_get_url:
-      url: https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-amd64.exe
-      dest: C:\GitLab-Runner\gitlab-runner.exe
+- name: Gitlab Runner | Fetch GitLab Runner binary (upstream latest)
+  ansible.windows.win_get_url:
+    url: "{{ gitlab_runner_binary_url }}"
+    dest: C:\GitLab-Runner\gitlab-runner.exe
 
 #       --config value Config file [%CONFIG_FILE%]
+- name: Gitlab Runner | Configure GitLab Runner (register)
+  # no_log: the token travels on the command line
+  no_log: true
+  ansible.windows.win_shell: |
+    C:\GitLab-Runner\gitlab-runner.exe register --non-interactive `
+     --url {{ gitlab_runner_ci_url }} `
+     {{ '--token' if gitlab_runner_registration_token is match('^glrt-') else '--registration-token' }} {{ gitlab_runner_registration_token }} `
+     --executor shell `
+     --description "{{ gitlab_runner_description }}" `
+     --builds-dir "{{ gitlab_builds_dir }}" `
+     --cache-dir "{{ gitlab_caches_dir }}" `
+     --shell {{ gitlab_shell }} `
+     --tag-list "{{ gitlab_tags | default('windows') }}" `
+     {{ gitlab_environment | map('regex_replace', '^(.*)$', '--env "\1"') | join(' ') }}
+  when: option_gitlab_register_runner
 
-  - name: configure GitLab Runner
-    win_shell:
-      C:\GitLab-Runner\gitlab-runner.exe register --non-interactive `
-       --url {{ gitlab_runner_ci_url }} `
-       --registration-token {{ gitlab_runner_registration_token }} `
-       --executor shell `
-       --description "{{ gitlab_runner_description }}" `
-       --builds-dir "{{ gitlab_builds_dir }}" `
-       --cache-dir "{{ gitlab_caches_dir }}" `
-       --shell {{ gitlab_shell }} `
-       --tag-list {{ gitlab_tags | default("windows") }} `
-       {{ "--env '%s'" | format(gitlab_environment) }}
-    when: option_gitlab_register_runner
+- name: Gitlab Runner | Install runner as service
+  ansible.windows.win_command: C:\GitLab-Runner\gitlab-runner.exe install
+  when: not gitlab_service.exists and option_gitlab_register_runner
 
-  - name: Install runner as service
-    win_command: C:\GitLab-Runner\gitlab-runner.exe install
-    when: not gitlab_service.exists and option_gitlab_register_runner
+- name: Gitlab Runner | Start runner service
+  ansible.windows.win_command: C:\GitLab-Runner\gitlab-runner.exe start
+  when: not gitlab_service.exists and option_gitlab_register_runner
 
-  - name: Start runner service
-    win_command: C:\GitLab-Runner\gitlab-runner.exe start
-    when: not gitlab_service.exists and option_gitlab_register_runner
-
-  - name: Template batches
-    win_template:
-      src: "{{ item }}.j2"
-      dest: "C:\\GitLab-Runner\\{{ item }}"
-    with_items:
-      - "getrunner.ps1"
-      - "register-custom-cert.ps1"
-      - "register-runner.ps1"
+- name: Gitlab Runner | Template batches
+  ansible.windows.win_template:
+    src: "{{ item }}.j2"
+    dest: "C:\\GitLab-Runner\\{{ item }}"
+  loop:
+    - getrunner.ps1
+    - register-custom-cert.ps1
+    - register-runner.ps1

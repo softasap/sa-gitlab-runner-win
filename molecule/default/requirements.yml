@@ -1,0 +1,8 @@
+---
+collections:
+  # win_service / win_file / win_get_url / win_shell / win_command / win_template /
+  # win_stat FQCN modules.
+  # Version matches the copy bundled with the ansible 11.x Poetry env, so the
+  # galaxy install never shadows a different release.
+  - name: ansible.windows
+    version: 2.8.0

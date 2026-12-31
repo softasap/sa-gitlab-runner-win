@@ -1,14 +1,27 @@
 ---
 # defaults file for sa-gitlab-runner-win
 
+# false = install binary + helper scripts only (AMI/terraform image mode —
+# register later via register-runner.ps1, see README "Using as a part of AMI")
 option_gitlab_register_runner: true
 
 gitlab_runner_ci_url: https://gitlab.com/
+# authentication (glrt-...) or legacy registration token. SPECIFY is a
+# placeholder — automated registration fails until you provide a real one
+# (runner 19.x: glrt- tokens go out as --token, registration tokens as
+# --registration-token)
 gitlab_runner_registration_token: SPECIFY
+
+# upstream-tracked binary, S3 downloads bucket "latest" alias (gitlab-runner
+# 19.x line as of 2026-12-30; pin a /v19.x.y/ URL instead for reproducibility)
+gitlab_runner_binary_url: https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-amd64.exe
+
 gitlab_builds_dir: "c:/workspaces/builds"
 gitlab_caches_dir: "c:/workspaces/caches"
 gitlab_shell: powershell # Select bash, powershell [%RUNNER_SHELL%]
+# runner tags (not defined by default; falls back to "windows")
+# gitlab_tags: windows
 gitlab_environment: ["GIT_SSL_NO_VERIFY=true"]
 gitlab_runner_description: "{{ ansible_hostname }} - Experimental windows runner"
 
-#gitlab_environment: ["CI_DEBUG_TRACE=true", "GIT_TRACE=2", "GIT_CURL_VERBOSE=1", "GIT_SSL_NO_VERIFY=true"]
+# gitlab_environment: ["CI_DEBUG_TRACE=true", "GIT_TRACE=2", "GIT_CURL_VERBOSE=1", "GIT_SSL_NO_VERIFY=true"]

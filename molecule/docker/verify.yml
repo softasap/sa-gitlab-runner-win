@@ -1,0 +1,25 @@
+---
+# Windows-shaped verifier (see molecule/default/verify.yml). The docker
+# scenario platforms are Linux containers, kept only for boilerplate wiring +
+# the CI syntax gate; a functional docker verify of this Windows role is not
+# possible. No systemd-dependent assertions exist by design — Windows hosts
+# have none of them anyway.
+- name: Verify GitLab Runner (docker scenario — structural only)
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    - name: Verify | Assert the target is Windows
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Windows'
+        fail_msg: "not a Windows host: {{ ansible_facts['os_family'] | default('unknown') }} — this role cannot converge on Linux containers; see README 'Windows validation limits'"
+        success_msg: "Windows host confirmed ({{ ansible_facts['os_name'] | default('') }} {{ ansible_facts['os_version'] | default('') }})"
+
+    - name: Verify | Report runner version
+      ansible.windows.win_command: C:\GitLab-Runner\gitlab-runner.exe --version
+      register: runner_version
+      changed_when: false
+      # never true on the docker (Linux) platforms — the assert above fails
+      # loudly before this task would ever run on a real Windows target
+      when: ansible_facts['os_family'] == 'Windows'
