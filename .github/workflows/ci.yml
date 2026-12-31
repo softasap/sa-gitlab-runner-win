@@ -51,10 +51,12 @@ jobs:
   # WINDOWS hosts (win_dsc/cChoco/WinRM) and GitHub runners offer no Windows
   # target for the molecule docker/libvirt drivers, so a functional
   # `molecule test` cannot pass here. The molecule job is therefore
-  # syntax-only: it still validates that both scenarios parse and wire
-  # role_under_test correctly. Functional Windows validation stays a local
-  # task for infra that has a Windows target (see README "Windows validation
-  # limits"). Never replace this with floating pip installs of molecule.
+  # syntax-only, docker scenario only: the default (vagrant) scenario needs
+  # the vagrant executable, which GitHub runners do not provide (its YAML is
+  # still parsed by the lint job). Functional Windows validation stays a
+  # local task for infra that has a Windows target (see README "Windows
+  # validation limits"). Never replace this with floating pip installs of
+  # molecule.
   molecule-syntax:
     name: Molecule (syntax)
     runs-on: ubuntu-latest
@@ -80,7 +82,6 @@ jobs:
 
       - name: Molecule syntax checks.
         run: |
-          poetry run molecule syntax -s default
           poetry run molecule syntax -s docker
         env:
           PY_COLORS: '1'
