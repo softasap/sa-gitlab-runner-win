@@ -1,0 +1,5 @@
+---
+collections:
+  - name: ansible.windows
+    version: 2.8.0
+  - name: community.docker

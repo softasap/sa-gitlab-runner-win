@@ -1,2 +1,5 @@
-- src: softasap.sa_gitlab_runner_win
-  name: sa_gitlab_runner_win
+---
+roles:
+  - name: softasap.sa-gitlab-runner-win
+    src: https://github.com/softasap/sa-gitlab-runner-win.git
+    version: master

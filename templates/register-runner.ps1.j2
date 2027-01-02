@@ -117,7 +117,13 @@ Write-Host "$serviceName not found"
 #Set-Location c:\gitlab-runner
 #./gitlab-runner.exe install
 
-$parameters="--non-interactive --url " + $gitlabUrl + " --registration-token " + $gitRegistrationToken
+# runner 19.x: glrt- authentication tokens register via --token, legacy
+# registration tokens keep --registration-token (mirrors the role's register task)
+$tokenFlag = "--registration-token"
+If ($gitRegistrationToken -like 'glrt-*') {
+$tokenFlag = "--token"
+}
+$parameters="--non-interactive --url " + $gitlabUrl + " " + $tokenFlag + " " + $gitRegistrationToken
 
 $parameters += " --executor " + '"' + $gitlab_executor + '"'
 If (![string]::IsNullOrEmpty($gitlab_shell)) {

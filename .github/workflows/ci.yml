@@ -1,0 +1,89 @@
+---
+name: CI
+'on':
+  pull_request:
+  push:
+    branches:
+      - master
+      - develop
+      - '!release/*'
+  schedule:
+    - cron: "10 5 * * 2"
+
+defaults:
+  run:
+    working-directory: 'role_under_test'
+
+jobs:
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+        with:
+          path: 'role_under_test'
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Poetry.
+        run: pip3 install poetry
+
+      - name: Install system dependencies (libvirt-python build).
+        run: sudo apt-get update && sudo apt-get install -y libvirt-dev pkg-config
+
+      - name: Install test dependencies.
+        run: poetry install --no-root
+
+      - name: Install ansible-galaxy dependencies (win_* FQCN modules).
+        run: poetry run ansible-galaxy collection install ansible.windows
+
+      - name: Lint code.
+        run: |
+          poetry run yamllint .
+          poetry run ansible-lint
+
+  # Documented deviation from the boilerplate CI: this role configures
+  # WINDOWS hosts (win_dsc/cChoco/WinRM) and GitHub runners offer no Windows
+  # target for the molecule docker/libvirt drivers, so a functional
+  # `molecule test` cannot pass here. The molecule job is therefore
+  # syntax-only, docker scenario only: the default (vagrant) scenario needs
+  # the vagrant executable, which GitHub runners do not provide (its YAML is
+  # still parsed by the lint job). Functional Windows validation stays a
+  # local task for infra that has a Windows target (see README "Windows
+  # validation limits"). Never replace this with floating pip installs of
+  # molecule.
+  molecule-syntax:
+    name: Molecule (syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the codebase.
+        uses: actions/checkout@v4
+        with:
+          path: 'role_under_test'
+
+      - name: Set up Python 3.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Poetry.
+        run: pip3 install poetry
+
+      - name: Install system dependencies (libvirt-python build).
+        run: sudo apt-get update && sudo apt-get install -y libvirt-dev pkg-config
+
+      - name: Install test dependencies.
+        run: poetry install --no-root
+
+      - name: Molecule syntax checks.
+        run: |
+          poetry run molecule syntax -s docker
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+          MOLECULE_TEST_ROLE: role_under_test
