@@ -1,3 +1,4 @@
 ---
 # tasks file for sa-gitlab-runner-win
-- include_tasks: tasks_gitlab_runner_win.yml
+- name: Gitlab Runner | Apply installation tasks
+  ansible.builtin.include_tasks: tasks_gitlab_runner_win.yml

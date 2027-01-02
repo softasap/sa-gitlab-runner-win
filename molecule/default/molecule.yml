@@ -1,0 +1,56 @@
+# respect historical role name with dash
+role_name_check: 1
+driver:
+  name: vagrant
+  provider:
+    # libvirt (KVM/QEMU) is the default provider. Any other vagrant-supported
+    # provider (virtualbox, parallels, vmware_desktop, ...) can be used here.
+    name: libvirt
+  # Run vagrant up with --provision.
+  # Defaults to --no-provision)
+  provision: false
+  # If set to false, set VAGRANT_NO_PARALLEL to '1'
+  # Defaults to true - but that can cause issues with multiple machines
+  parallel: false
+  default_box: 'gusztavvargadr/windows-server'
+# WINDOWS ROLE — honest scenario. The platform below is the real,
+# libvirt-capable Windows Server box the role is meant to run against
+# (actively maintained, WinRM communicator built into the box; verified on
+# the Vagrant registry 2026-12-30, v2607.0.0). This lab has NO Windows
+# platform (no Windows-capable libvirt host, no WinRM), so molecule runs
+# here stop at `molecule syntax` — create/converge/verify are expected to
+# fail until Windows infra exists (workout-log TODO 1b tracks the owner
+# decision). See README "Windows validation limits". Do not swap in Linux
+# platforms: win_* modules would fail loudly on them, not silently no-op.
+platforms:
+  - name: winserver2022
+    box: gusztavvargadr/windows-server
+    memory: 4096
+    cpus: 2
+    interfaces:
+      - network_name: private_network
+        type: dhcp
+        auto_config: true
+
+provisioner:
+  name: ansible
+  log: true
+  scenario:
+    name: default
+  inventory:
+    host_vars:
+      # gusztavvargadr boxes ship the WinRM vagrant communicator; molecule's
+      # generated inventory needs the matching connection settings.
+      winserver2022:
+        role_under_test: ${MOLECULE_TEST_ROLE:-sa-gitlab-runner-win}
+        ansible_connection: winrm
+        ansible_port: 5986
+        ansible_winrm_server_cert_validation: ignore
+        ansible_winrm_transport: ssl
+  config_options:
+    defaults:
+      allow_world_readable_tmpfiles: true
+      callback_whitelist: profile_roles,profile_tasks,timer
+
+dependency:
+  name: galaxy

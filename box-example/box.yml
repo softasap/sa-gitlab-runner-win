@@ -1,0 +1,34 @@
+---
+- name: Install GitLab Runner on a standalone Windows box
+  # hosts: all (not a named group) so the env-driven provision_box.sh one-liner
+  # (`ansible-playbook -i "ADDRESS,"`) actually targets the host — a bare-host
+  # inventory has no groups, and a `hosts: www` play would silently match nothing.
+  hosts: all
+  gather_facts: false
+
+  vars:
+    # WinRM connection (Windows target — prepare it first for ansible
+    # provisioning, see README / softasap.sa-win).
+    ansible_connection: winrm
+    ansible_port: 5986
+    ansible_winrm_server_cert_validation: ignore
+    ansible_winrm_transport: ssl
+
+  pre_tasks:
+    - name: Display pre-task message
+      ansible.builtin.debug:
+        msg: "Pre tasks section"
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+  roles:
+    - role: "sa-gitlab-runner-win"
+      vars:
+        gitlab_runner_ci_url: "https://gitlab.com/"
+        gitlab_runner_registration_token: "SPECIFY"
+
+  tasks:
+    - name: Display tasks message
+      ansible.builtin.debug:
+        msg: "Tasks section"

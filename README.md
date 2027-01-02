@@ -1,7 +1,15 @@
 sa-gitlab-runner-win
 ====================
 
-[![Build Status](https://travis-ci.org/softasap/sa-gitlab-runner-win.svg?branch=master)](https://travis-ci.org/softasap/sa-gitlab-runner-win)
+[![CI](https://github.com/softasap/sa-gitlab-runner-win/actions/workflows/ci.yml/badge.svg)](https://github.com/softasap/sa-gitlab-runner-win/actions/workflows/ci.yml)
+
+Installs a GitLab Runner on a Windows host: fetches the upstream
+`gitlab-runner-windows-amd64.exe` binary into `C:\GitLab-Runner`, optionally
+registers it against your GitLab coordinator and installs + starts the
+`gitlab-runner` service, and drops helper PowerShell scripts (`getrunner.ps1`,
+`register-custom-cert.ps1`, `register-runner.ps1`). All Windows modules are
+used via the `ansible.windows` collection FQCNs (`win_service`, `win_file`,
+`win_get_url`, `win_shell`, `win_command`, `win_template`).
 
 Note: Remote windows should be prepared for ansible provisioning in advance. See https://github.com/softasap/sa-win for details.
 
@@ -10,7 +18,13 @@ Set-ExecutionPolicy Bypass -Scope Process -Force;
 iex ((New-Object System.Net.WebClient).DownloadString('https://raw.githubusercontent.com/softasap/sa-win/master/bootstrap.ps1'))
 ```
 
-See box-example for play example.
+Requirements
+------------
+
+* `ansible.windows` collection on the control node (pinned in
+  `molecule/*/requirements.yml`; `ansible-galaxy collection install ansible.windows`)
+* WinRM connectivity to the target (`pywinrm` on the control node when
+  connecting from Linux — see `box-example/bootstrap.sh`)
 
 Example of usage:
 
@@ -33,6 +47,7 @@ Advanced
          role: "sa-gitlab-runner-win",
          gitlab_runner_ci_url: https://gitlab.com/,
          gitlab_runner_registration_token: SPECIFY,
+         gitlab_runner_binary_url: https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-amd64.exe,
          gitlab_builds_dir: "c:/workspaces/builds",
          gitlab_caches_dir: "c:/workspaces/caches",
          gitlab_shell: powershell, # Select bash or powershell [%RUNNER_SHELL%]
@@ -43,7 +58,35 @@ Advanced
 
 ```
 
+Role variables (defaults in `defaults/main.yml`):
+
+* `option_gitlab_register_runner` — `true` (default) registers the runner and
+  installs the service; set to `false` for image/AMI building (binary +
+  helper scripts only, register later)
+* `gitlab_runner_ci_url` — coordinator URL (default `https://gitlab.com/`)
+* `gitlab_runner_registration_token` — token; **`SPECIFY` is a placeholder**,
+  automated registration fails until you provide a real one
+* `gitlab_runner_binary_url` — runner binary to fetch (default: the
+  upstream-tracked S3 `latest` alias of the 19.x line; pin a `/v19.x.y/` URL
+  for reproducibility)
+* `gitlab_builds_dir`, `gitlab_caches_dir` — work directories
+* `gitlab_shell` — `powershell` or `bash` (`[%RUNNER_SHELL%]`)
+* `gitlab_tags` — runner tags (not defined by default, falls back to `windows`)
+* `gitlab_environment` — list of `NAME=VALUE` env vars passed to the runner as
+  repeated `--env` entries (legacy passed the whole list as one broken string)
+* `gitlab_runner_description` — runner description
+
 Note, that cmd runner stating from v13 is deprecated.
+
+Token routing (runner 19.x)
+---------------------------
+
+Modern GitLab issues runner **authentication tokens** prefixed with `glrt-`.
+The role routes them automatically: a `glrt-…` token is passed to
+`gitlab-runner.exe register --token`, a legacy registration token keeps the
+classic `--registration-token` flag (same routing as the Linux sibling role
+`sa-gitlab-runner`). The AMI helper `register-runner.ps1` applies the same
+distinction.
 
 Windows runner registration
 ---------------------------
@@ -193,7 +236,7 @@ You are about to install role setting `option_gitlab_register_runner: false`
          gitlab_runner_registration_token: SPECIFY,
          gitlab_builds_dir: "c:/workspaces/builds",
          gitlab_caches_dir: "c:/workspaces/caches",
-         gitlab_shell: powershell, # Select bash or powershell [%RUNNER_SHELL%]
+         gitlab_shell: powershell,
          gitlab_environment: ["GIT_SSL_NO_VERIFY=true"],
          gitlab_runner_description: "{{ ansible_hostname }} - Experimental windows runner"
        }
@@ -209,9 +252,26 @@ Import-Module ./register-runner.ps1
 
 # register default runner with powershell
 gitlab-runner-register -gitRegistrationToken SPECIFY  -hostTags "windows"
-
+# OR
 # register oldschool runner with windows cmd
 gitlab-runner-register -gitRegistrationToken SPECIFY  -hostTags "windows" -gitlab_executor "shell" -gitlab_shell "cmd"
+
+iex "cat .\config.toml | grep token"
+if($lastexitcode -ne '0')
+{
+    while($lastexitcode -ne '0')
+    {
+        Start-Sleep -s 5
+        Write-Host "Retrying registration...."
+        # register default runner with powershell
+        gitlab-runner-register -gitRegistrationToken SPECIFY  -hostTags "windows"
+        # OR
+        # register oldschool runner with windows cmd
+        gitlab-runner-register -gitRegistrationToken SPECIFY  -hostTags "windows" -gitlab_executor "shell" -gitlab_shell "cmd"
+        iex "cat .\config.toml | grep token"
+    }
+}
+Write-Host "Registration complete...."
 
 # install runner service as localsystem
 gitlab-service-register
@@ -222,9 +282,80 @@ gitlab-service-register -gitlab_runner_username "ieuser" -gitlab_runner_pass "Pa
 
 ```
 
-nearby there is also script for a self signed gitlab runner,
-as well as version update.
+nearby there is also script for a self signed gitlab runner (`register-custom-cert.ps1`),
+as well as version update (`getrunner.ps1` re-downloads the binary referenced
+by `gitlab_runner_binary_url`).
 
+
+box-example
+-----------
+
+Standalone consumer play (`box-example/box.yml`, role pulled via galaxy with
+`./init_galaxy.sh`) plus an env-driven provisioner. Target a prepared Windows
+host over WinRM:
+
+```bash
+cd box-example
+REMOTE_HOST=<win-ip> BOX_WINRM_PASS='...' ./provision_box.sh
+```
+
+(`BOX_WINRM_USER` defaults to `Administrator`; `bootstrap.sh` installs
+`ansible` + `pywinrm` on a fresh control node.)
+
+Windows validation limits (important)
+-------------------------------------
+
+This role configures **Windows** hosts; the development lab used for this
+migration is Linux-only (no Windows-capable libvirt host, no WinRM targets).
+Consequences, deliberately documented rather than papered over:
+
+- **What is validated** (locally and in CI): `yamllint`, `ansible-lint`
+  (with the `ansible.windows` collection pinned in `requirements.yml`),
+  and `molecule syntax` for both scenarios. The default scenario declares the
+  real `gusztavvargadr/windows-server` box (WinRM communicator built in) so
+  it lights up as soon as Windows infra exists; the docker scenario exists
+  for boilerplate/CI wiring only — a syntax pass there is **not** functional
+  coverage of the role.
+- **What is not validated here**: `molecule create/converge/verify/test`
+  (idempotence, verifier asserts). The legacy repo had no molecule and no CI
+  at all — the port strictly improves coverage (lint + syntax where before
+  there was none), but functional Windows validation remains a standing
+  owner TODO (workout-log TODO 1b).
+- **Registration is not lab-provable anywhere**: even with a Windows target,
+  automated registration needs a live GitLab coordinator + a real token —
+  the same documented limit as the Linux sibling `sa-gitlab-runner`.
+- **How to run it once Windows infra exists** (a Windows-capable libvirt
+  host, or any reachable Windows box):
+
+  ```bash
+  poetry install
+  make molecule-libvirt        # full default scenario against the Windows box
+  # or drive the standalone playbook against your own box:
+  cd box-example && REMOTE_HOST=<win-ip> BOX_WINRM_PASS=... ./provision_box.sh
+  ```
+
+  The verifier (`molecule/*/verify.yml`) then asserts the Windows OS family,
+  the `C:\GitLab-Runner` install dir + binary + a parseable `--version`, the
+  three helper scripts and — when a real token + coordinator are wired — the
+  running `gitlab-runner` service.
+
+Migration notes (2026-12-30 boilerplate upgrade)
+------------------------------------------------
+
+- Scaffolding ported from the current boilerplate (Poetry env, molecule
+  default/docker scenarios, GitHub Actions CI + Galaxy release workflow,
+  Makefile gates). `tests/Dockerfile.*` Travis harness, `.travis.yml` and the
+  prudentia-era `box-example/init.sh`/`.projmodules`/`hosts` (hardcoded
+  credentials) are gone — superseded by molecule + `box-example/provision_box.sh`.
+- Every `win_*` task now uses the `ansible.windows` FQCN; `with_items`
+  became `loop`.
+- Latent bug fixed: the legacy register command passed
+  `gitlab_environment` (a list) through `"--env '%s'" | format(...)`,
+  rendering `--env ['A', 'B']` as a single argument. One `--env` entry per
+  list item is emitted now.
+- The register task is `no_log: true` (token on the command line).
+- Download URL is the default `gitlab_runner_binary_url` var (reused by
+  `getrunner.ps1`); legacy hardcode was identical.
 
 Usage with ansible galaxy workflow
 ----------------------------------
